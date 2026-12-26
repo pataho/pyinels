@@ -132,6 +132,25 @@ class pyShutter(pyBase):
         """ Stop the shutter."""
         self.__call_service(DIRECTIONS_DICT.get(ATTR_STOP))
 
+    def stop_with_opposite(self):
+        """Stop controllers that treat an opposite command as a stop.
+
+        Never infer direction from a previous command. Do not cache the
+        opposite command as movement: the controller reports the result.
+        """
+        up, down = self._device.read_shutter_direction()
+        if up not in (0, 1, "0", "1") or down not in (0, 1, "0", "1"):
+            raise ValueError("Unknown shutter direction")
+        up, down = int(up), int(down)
+        if up and down:
+            raise ValueError("Both shutter directions are active")
+        if not up and not down:
+            self._device.set_value(self.__set_value(0, 0))
+            return
+        self._device.write_value(
+            self.__set_value(down=up, up=down), keep_value=True)
+        self._previous_state = self.__set_value(down=down, up=up)
+
     def __call_service(self, direction):
         """Internal call of the device write value."""
         self._previous_state = self._device.value

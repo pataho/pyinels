@@ -195,3 +195,30 @@ class ShutterDiscoveryTest(TestCase):
         self.assertEqual(len(devices), 2)
         for device in devices:
             self.assertFalse(pyShutter(device).can_activate_scene)
+
+    def test_opposite_stop_uses_live_bits(self):
+        for raw in (LEGACY, V2):
+            for up, down in ((1, 0), (0, 1)):
+                self.api.read.return_value = {"U": down, "D": up}
+                shutter = self.discover(raw)
+                self.api.read.reset_mock()
+                self.write.reset_mock()
+                self.api.read.return_value = {"U": str(up), "D": str(down)}
+                shutter.stop_with_opposite()
+                self.api.read.assert_called_once_with(["U", "D"])
+                self.write.assert_called_once_with({"U": down, "D": up})
+                self.api.read.return_value = {"U": 0, "D": 0}
+                shutter.stop_with_opposite()
+                self.write.assert_called_once()
+
+    def test_opposite_stop_rejects_unknown_direction(self):
+        shutter = self.discover(V2)
+        for live in (None, {}, {"U": 1}, {"U": 1, "D": 1},
+                     {"U": 2, "D": 0}, {"U": "bad", "D": 0}):
+            self.api.read.return_value = live
+            with self.assertRaises(ValueError):
+                shutter.stop_with_opposite()
+        self.api.read.side_effect = TimeoutError
+        with self.assertRaises(TimeoutError):
+            shutter.stop_with_opposite()
+        self.write.assert_not_called()

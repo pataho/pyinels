@@ -211,6 +211,15 @@ class ApiResource:
         # it is switched off when the first read of them fails
         self.__levels_exported = True
 
+    def read_shutter_direction(self):
+        """Read both direction bits together without changing cached state."""
+        if not self.up or not self.down or self.up == self.down:
+            raise ValueError("Invalid shutter movement variables")
+        values = self.__api.read([self.up, self.down])
+        if not isinstance(values, dict):
+            raise ValueError("Missing shutter movement data")
+        return values.get(self.up), values.get(self.down)
+
     def get_value(self):
         """Read the current value of the device."""
         try:
