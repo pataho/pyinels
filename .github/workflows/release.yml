@@ -54,6 +54,7 @@ jobs:
           path: dist/
 
   publish:
+    if: github.repository == 'JH-Soft-Technology/pyinels'
     needs: build
     runs-on: ubuntu-latest
     environment:
