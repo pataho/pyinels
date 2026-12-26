@@ -370,6 +370,17 @@ class Api:
                         .get(ATTR_TYPE)] = DEVICE_TYPE_DICT.get(
                             d_type, "unknown")
 
+                    if d_type == "shutters_v2":
+                        # Normalize before generating the ID and polling.
+                        obj["up"] = obj.get("Fully_Up")
+                        obj["down"] = obj.get("Fully_Down")
+                        if (not obj["up"] or not obj["down"]
+                                or obj["up"] == obj["down"]):
+                            _LOGGER.warning("Skipping invalid shutters_v2")
+                            continue
+                        obj["tilt_up"] = obj.get("Tilt_Up")
+                        obj["tilt_down"] = obj.get("Tilt_Down")
+
                     obj = self.__recognizeAndSetUniqueIdToDevice(obj)
 
                     if obj['type'] != 'unknown':

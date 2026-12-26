@@ -96,6 +96,16 @@ class ApiResource:
         return self.__json[INELS_BUS_ATTR_DICT.get(ATTR_UP)]
 
     @property
+    def tilt_up(self):
+        """Optional upward tilt trigger, excluded from polling."""
+        return self.__json.get("tilt_up")
+
+    @property
+    def tilt_down(self):
+        """Optional downward tilt trigger, excluded from polling."""
+        return self.__json.get("tilt_down")
+
+    @property
     def group(self):
         """Group from where the object is loaded."""
         if INELS_BUS_ATTR_DICT.get(ATTR_GROUP) not in self.__json:

@@ -1,0 +1,82 @@
+"""Shutter discovery and command routing with synthetic XML-RPC data."""
+
+from unittest import TestCase
+from unittest.mock import Mock, call
+
+from pyinels.api import Api
+from pyinels.const import (
+    SUPPORT_CLOSE, SUPPORT_CLOSE_TILT, SUPPORT_OPEN, SUPPORT_OPEN_TILT,
+    SUPPORT_STOP,
+)
+from pyinels.device.pyShutter import pyShutter
+
+BASE = SUPPORT_OPEN | SUPPORT_CLOSE | SUPPORT_STOP
+V2 = ('shutters_v2:\nname="Blind" Fully_Up="U" Fully_Down="D" '
+      'Tilt_Up="TU" Tilt_Down="TD" Scene="S" column="1" row="2"')
+LEGACY = 'shutters:\nname="Blind" up="U" down="D"'
+
+
+class ShutterDiscoveryTest(TestCase):
+    """Exercise the real parser and writes without contacting a server."""
+
+    def setUp(self):
+        self.api = Api("http://localhost", 8001, "CU3")
+        self.api.getRoomDevicesRaw = Mock()
+        self.api.read = Mock(return_value={"U": 0, "D": 0})
+        self.write = self.api._Api__writeValues = Mock()
+
+    def discover(self, raw):
+        self.api.getRoomDevicesRaw.return_value = raw
+        device, = self.api.getRoomDevices("Room")
+        self.assertEqual(device.type, "shutter")
+        self.assertEqual(device.id, "U_D")
+        self.api.read.assert_called_with(["U", "D"])
+        return pyShutter(device)
+
+    def test_movement(self):
+        for raw in (LEGACY, V2):
+            with self.subTest(raw=raw):
+                self.write.reset_mock()
+                shutter = self.discover(raw)
+                shutter.pull_up()
+                shutter.pull_down()
+                shutter.stop()
+                self.assertEqual(self.write.call_args_list, [
+                    call({"U": 1, "D": 0}), call({"U": 0, "D": 1}),
+                    call({"U": 0, "D": 0}),
+                ])
+
+    def test_tilt(self):
+        shutter = self.discover(V2)
+        self.assertEqual(shutter.supported_features,
+                         BASE | SUPPORT_OPEN_TILT | SUPPORT_CLOSE_TILT)
+        before = shutter.state
+        shutter.tilt_up()
+        shutter.tilt_up()
+        shutter.tilt_down()
+        self.assertEqual(self.write.call_args_list, [
+            call({"TU": 1}), call({"TU": 1}), call({"TD": 1}),
+        ])
+        self.assertEqual(shutter.value, {"U": 0, "D": 0})
+        self.assertEqual(shutter.state, before)
+
+    def test_no_tilt(self):
+        shutter = self.discover(LEGACY)
+        self.assertEqual(shutter.supported_features, BASE)
+        for command in (shutter.tilt_up, shutter.tilt_down):
+            with self.assertRaises(ValueError):
+                command()
+        self.write.assert_not_called()
+
+    def test_partial_tilt(self):
+        for replacement in ('', ' Tilt_Up=""', ' Tilt_Up="U"'):
+            shutter = self.discover(V2.replace(' Tilt_Up="TU"', replacement))
+            self.assertEqual(shutter.supported_features,
+                             BASE | SUPPORT_CLOSE_TILT)
+            with self.assertRaises(ValueError):
+                shutter.tilt_up()
+        self.write.assert_not_called()
+
+    def test_invalid_device_does_not_hide_others(self):
+        self.discover(V2.replace(' Fully_Up="U"', '') + '\n' + LEGACY)
+        self.api.read.assert_called_once_with(["U", "D"])

@@ -13,11 +13,9 @@ from pyinels.const import (
     STATE_OPEN,
     SUPPORT_OPEN,
     SUPPORT_CLOSE,
-    SUPPORT_SET_POSITION,
     SUPPORT_STOP,
     SUPPORT_OPEN_TILT,
     SUPPORT_CLOSE_TILT,
-    SUPPORT_STOP_TILT,
     STATE_CLOSING,
     STATE_OPENING,
     STATE_CLOSED
@@ -63,14 +61,40 @@ class pyShutter(pyBase):
 
     @property
     def supported_features(self):
-        """Definition what the devices supports."""
-        return SUPPORT_OPEN \
-            | SUPPORT_CLOSE \
-            | SUPPORT_SET_POSITION \
-            | SUPPORT_STOP \
-            | SUPPORT_OPEN_TILT \
-            | SUPPORT_CLOSE_TILT \
-            | SUPPORT_STOP_TILT
+        """Advertise only commands configured for this shutter."""
+        features = SUPPORT_OPEN | SUPPORT_CLOSE | SUPPORT_STOP
+        if self.can_tilt_up:
+            features |= SUPPORT_OPEN_TILT
+        if self.can_tilt_down:
+            features |= SUPPORT_CLOSE_TILT
+        return features
+
+    @property
+    def can_tilt_up(self):
+        """Whether a separate upward tilt trigger is configured."""
+        return self._valid_trigger(self._device.tilt_up)
+
+    @property
+    def can_tilt_down(self):
+        """Whether a separate downward tilt trigger is configured."""
+        return self._valid_trigger(self._device.tilt_down)
+
+    def _valid_trigger(self, variable):
+        return bool(variable) and variable not in self._device.value_ids
+
+    def tilt_up(self):
+        """Trigger one upward tilt step."""
+        self._tilt(self._device.tilt_up)
+
+    def tilt_down(self):
+        """Trigger one downward tilt step."""
+        self._tilt(self._device.tilt_down)
+
+    def _tilt(self, variable):
+        """The controller handles pulse timing. Preserve movement state."""
+        if not self._valid_trigger(variable):
+            raise ValueError("Tilt trigger not configured")
+        self._device.write_value({variable: ATTR_SWITCH_ON}, keep_value=True)
 
     @property
     def current_position(self) -> int:
