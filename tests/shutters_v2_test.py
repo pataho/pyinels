@@ -1,5 +1,6 @@
 """Shutter discovery and command routing with synthetic XML-RPC data."""
 
+from itertools import permutations
 from unittest import TestCase
 from unittest.mock import Mock, call
 
@@ -110,3 +111,39 @@ class ShutterDiscoveryTest(TestCase):
         first, second = self.api.getAllDevices()
         self.assertFalse(pyShutter(first).can_tilt_up)
         self.assertTrue(pyShutter(second).can_tilt_up)
+
+    def test_conflict_blocks_only_ambiguous_direction(self):
+        self.api.getRooms = Mock(return_value=["Room"])
+        for field, blocked, allowed, trigger, flag in (
+            ("TD", "tilt_down", "tilt_up", "TU", SUPPORT_OPEN_TILT),
+            ("TU", "tilt_up", "tilt_down", "TD", SUPPORT_CLOSE_TILT),
+        ):
+            alternate = V2.replace(field, "Alternate")
+            for order in permutations((LEGACY, V2, alternate)):
+                with self.subTest(field=field, order=order):
+                    self.write.reset_mock()
+                    raw = "\n".join((*order, V2, alternate))
+                    self.api.getRoomDevicesRaw.return_value = raw
+                    with self.assertLogs("pyinels.api.resources") as logs:
+                        device, = self.api.getAllDevices()
+                    self.assertEqual(len(logs.output), 1)
+                    self.assertNotIn("Alternate", logs.output[0])
+                    shutter = pyShutter(device)
+                    self.assertEqual(shutter.supported_features, BASE | flag)
+                    with self.assertRaises(ValueError):
+                        getattr(shutter, blocked)()
+                    self.write.assert_not_called()
+                    getattr(shutter, allowed)()
+                    self.write.assert_called_once_with({trigger: 1})
+
+    def test_conflicts_reset_on_fresh_discovery(self):
+        self.api.getRooms = Mock(return_value=["Room"])
+        other = V2.replace("TU", "A").replace("TD", "B")
+        self.api.getRoomDevicesRaw.return_value = V2 + "\n" + other
+        with self.assertLogs("pyinels.api.resources"):
+            device, = self.api.getAllDevices()
+        self.assertEqual(pyShutter(device).supported_features, BASE)
+        self.api.getRoomDevicesRaw.return_value = V2
+        device, = self.api.getAllDevices()
+        self.assertEqual(pyShutter(device).supported_features,
+                         BASE | SUPPORT_OPEN_TILT | SUPPORT_CLOSE_TILT)

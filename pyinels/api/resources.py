@@ -109,9 +109,19 @@ class ApiResource:
         """Keep the original shutter metadata when both formats exist."""
         if (self.up, self.down) != (other.up, other.down):
             return
-        if not self.tilt_up and not self.tilt_down:
-            self.__json["tilt_up"] = other.tilt_up
-            self.__json["tilt_down"] = other.tilt_down
+        for key in ("tilt_up", "tilt_down"):
+            incoming = getattr(other, key)
+            if not incoming or key in self.__tilt_conflicts:
+                continue
+            current = self.__json.get(key)
+            if current and current != incoming:
+                # A later duplicate must not restore an ambiguous trigger.
+                self.__tilt_conflicts.add(key)
+                self.__json[key] = None
+                _LOGGER.warning(
+                    "Conflicting shutter triggers: disabling %s", key)
+            else:
+                self.__json[key] = incoming
 
     @property
     def group(self):
@@ -183,6 +193,7 @@ class ApiResource:
     def __init__(self, json, api):
         """Initializer of the Api resource."""
         self.__json = json
+        self.__tilt_conflicts = set()
         self.__api = api
         self.__value = None
         # heat control levels are not exported on every installation,
