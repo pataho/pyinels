@@ -82,6 +82,20 @@ class pyShutter(pyBase):
     def _valid_trigger(self, variable):
         return bool(variable) and variable not in self._device.value_ids
 
+    @property
+    def can_activate_scene(self):
+        """Whether the shutter has a separate scene trigger."""
+        scene = self._device.scene
+        tilt_ids = (self._device.tilt_up, self._device.tilt_down)
+        return self._valid_trigger(scene) and scene not in tilt_ids
+
+    def activate_scene(self):
+        """Trigger the scene without changing cover state."""
+        if not self.can_activate_scene:
+            raise ValueError("Shutter scene not configured")
+        self._device.write_value({self._device.scene: ATTR_SWITCH_ON},
+                                 keep_value=True)
+
     def tilt_up(self):
         """Trigger one upward tilt step."""
         self._tilt(self._device.tilt_up)

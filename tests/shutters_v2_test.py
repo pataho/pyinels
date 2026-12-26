@@ -147,3 +147,51 @@ class ShutterDiscoveryTest(TestCase):
         device, = self.api.getAllDevices()
         self.assertEqual(pyShutter(device).supported_features,
                          BASE | SUPPORT_OPEN_TILT | SUPPORT_CLOSE_TILT)
+
+    def test_scene_single_write(self):
+        self.api.getRooms = Mock(return_value=["Room"])
+        self.api.getRoomDevicesRaw.return_value = "\n".join((LEGACY, V2, V2))
+        device, = self.api.getAllDevices()
+        shutter = pyShutter(device)
+        self.assertTrue(shutter.can_activate_scene)
+        self.assertEqual(device.value_ids, ["U", "D"])
+        before = shutter.state
+        shutter.activate_scene()
+        self.write.assert_called_once_with({"S": 1})
+        self.assertEqual(shutter.state, before)
+        self.assertEqual(shutter.value, {"U": 0, "D": 0})
+
+    def test_missing_or_aliased_scene(self):
+        for raw in (LEGACY, V2.replace('Scene="S"', ''),
+                    V2.replace('"S"', '""'), V2.replace('"S"', '"TU"'),
+                    V2.replace('"S"', '"D"')):
+            shutter = self.discover(raw)
+            self.assertFalse(shutter.can_activate_scene)
+            with self.assertRaises(ValueError):
+                shutter.activate_scene()
+        self.write.assert_not_called()
+
+    def test_conflicting_scenes(self):
+        self.api.getRooms = Mock(return_value=["Room"])
+        other = V2.replace('"S"', '"Other"')
+        for order in permutations((LEGACY, V2, other)):
+            self.api.getRoomDevicesRaw.return_value = "\n".join((*order, V2))
+            with self.assertLogs("pyinels.api.resources"):
+                device, = self.api.getAllDevices()
+            shutter = pyShutter(device)
+            self.assertTrue(shutter.can_tilt_up)
+            self.assertTrue(shutter.can_tilt_down)
+            self.assertFalse(shutter.can_activate_scene)
+            with self.assertRaises(ValueError):
+                shutter.activate_scene()
+        self.write.assert_not_called()
+
+    def test_shared_scene(self):
+        self.api.getRooms = Mock(return_value=["Room"])
+        other = V2.replace('"U"', '"X"').replace('"D"', '"Y"')
+        self.api.getRoomDevicesRaw.return_value = V2 + "\n" + other
+        with self.assertLogs("pyinels.api.resources"):
+            devices = self.api.getAllDevices()
+        self.assertEqual(len(devices), 2)
+        for device in devices:
+            self.assertFalse(pyShutter(device).can_activate_scene)

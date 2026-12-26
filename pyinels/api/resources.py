@@ -105,18 +105,29 @@ class ApiResource:
         """Optional downward tilt trigger, excluded from polling."""
         return self.__json.get("tilt_down")
 
-    def inherit_tilt_triggers(self, other):
+    @property
+    def scene(self):
+        """Optional shutter scene trigger, excluded from polling."""
+        return self.__json.get("scene")
+
+    def disable_scene(self):
+        """Do not offer a shared scene as an individual shutter command."""
+        self.__json["scene"] = None
+        self.__trigger_conflicts.add("scene")
+        _LOGGER.warning("Disabling shared shutter scene trigger")
+
+    def inherit_shutter_triggers(self, other):
         """Keep the original shutter metadata when both formats exist."""
         if (self.up, self.down) != (other.up, other.down):
             return
-        for key in ("tilt_up", "tilt_down"):
+        for key in ("tilt_up", "tilt_down", "scene"):
             incoming = getattr(other, key)
-            if not incoming or key in self.__tilt_conflicts:
+            if not incoming or key in self.__trigger_conflicts:
                 continue
             current = self.__json.get(key)
             if current and current != incoming:
                 # A later duplicate must not restore an ambiguous trigger.
-                self.__tilt_conflicts.add(key)
+                self.__trigger_conflicts.add(key)
                 self.__json[key] = None
                 _LOGGER.warning(
                     "Conflicting shutter triggers: disabling %s", key)
@@ -193,7 +204,7 @@ class ApiResource:
     def __init__(self, json, api):
         """Initializer of the Api resource."""
         self.__json = json
-        self.__tilt_conflicts = set()
+        self.__trigger_conflicts = set()
         self.__api = api
         self.__value = None
         # heat control levels are not exported on every installation,
