@@ -24,6 +24,81 @@ Usage
 =====
 See the test directory for examples.
 
+Heat control
+------------
+Heat controls (`heat-control` in the Connection Server) are loaded as `therm`
+devices. Wrap them with `pyTherm` to get the room temperature, the set point
+and the active level:
+
+```python
+from pyinels.api import Api
+from pyinels.device.pyTherm import pyTherm
+
+api = Api("http://192.168.1.10", "8001", "CU3")
+therms = [pyTherm(d) for d in api.getAllDevices() if d.type == "therm"]
+api.fetch_all_devices()
+
+for t in therms:
+    print(t.name, t.current_temperature, t.target_temperature, t.level)
+
+therms[0].set_level("comfort")  # minimum / attenuation / normal / comfort
+```
+
+The set point is computed by the central unit from the active level, so it
+can not be written directly. Levels are available when the heat control
+variables `<room>_StateM/U/N/K` and `<room>_VM/U/N/K` are exported from IDM
+(`<room>` is the set point variable without the `_StateTH` suffix).
+Without them only the temperatures are read.
+
+Connection timeout
+------------------
+Every call to the Connection Server has a timeout (10 s by default). When the
+server does not answer in time, `ApiConnectionException` with code `timeout`
+is raised instead of waiting forever:
+
+```python
+api = Api("http://192.168.1.10", "8001", "CU3", timeout=5)
+```
+
+Missing variables
+-----------------
+When a variable is not published by the Connection Server (XML-RPC fault
+8002), `fetch_all_devices()` does not fail. The variable is logged once and
+skipped, the device gets `None` value and is not available. Call
+`api.reset_missing()` to try the skipped variables again (for example after
+the export in IDM is fixed).
+
+Reading variables
+-----------------
+The Connection Server reads every variable published in `export.pub`, even
+the ones not assigned to any room in IDM (for example temperatures and
+humidities from the WSB3 wall controllers). Read them by their names:
+
+```python
+api.read_values(["Temperature_obyvacka", "Humidity_kupelna1"])
+# {'Temperature_obyvacka': 21.5, 'Humidity_kupelna1': 55.0}
+```
+
+`REAL` values are returned as `float`, `BOOL` as `int` (0/1), `None` stays
+`None`. Variables not published by the server are skipped like the device
+variables (see above), they are missing in the result.
+
+To read them together with the devices in one call, pass them to
+`fetch_all_devices()`; the converted values are in `api.values`:
+
+```python
+api.fetch_all_devices(extra_ids=["Temperature_obyvacka"])
+api.values  # {'Temperature_obyvacka': 21.5}
+```
+
+Changelog
+=========
+- **0.8.0** – reading of any published variables (`read_values()`,
+  `fetch_all_devices(extra_ids=...)`, `values`).
+- **0.7.1** – timeout of the calls to the Connection Server, a variable not
+  published by the server does not break reading of the other devices.
+- **0.7.0** – heat control (`pyTherm`).
+
 Testing
 =======
 I use [tox](https://tox.readthedocs.io) for testing.
