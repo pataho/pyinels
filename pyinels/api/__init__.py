@@ -212,6 +212,8 @@ class Api:
                 # check when duplicate devices occured
                 for device in devices:
                     if device.id == room_dev.id:
+                        if device.type == room_dev.type == ATTR_SHUTTER:
+                            device.inherit_tilt_triggers(room_dev)
                         is_in = True
                         break
                 # not presented in the list, then append

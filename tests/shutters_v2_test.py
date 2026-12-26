@@ -80,3 +80,33 @@ class ShutterDiscoveryTest(TestCase):
     def test_invalid_device_does_not_hide_others(self):
         self.discover(V2.replace(' Fully_Up="U"', '') + '\n' + LEGACY)
         self.api.read.assert_called_once_with(["U", "D"])
+
+    def test_duplicate_formats(self):
+        legacy = LEGACY.replace('name="Blind"', 'name="Original"')
+        for first, second in ((legacy, V2), (V2, legacy)):
+            for separate_rooms in (True, False):
+                with self.subTest(first=first, separate=separate_rooms):
+                    rooms = {"Room": first, "Other": second}
+                    if not separate_rooms:
+                        rooms = {"Room": first + "\n" + second}
+                    self.api.getRooms = Mock(return_value=list(rooms))
+                    self.api.getRoomDevicesRaw = Mock(side_effect=rooms.get)
+                    device, = self.api.getAllDevices()
+                    self.assertEqual(device.id, "U_D")
+                    self.assertEqual(device.group, "Room")
+                    expected = "Original" if first == legacy else "Blind"
+                    self.assertEqual(device.title, expected)
+                    shutter = pyShutter(device)
+                    self.assertTrue(shutter.can_tilt_up)
+                    self.assertTrue(shutter.can_tilt_down)
+                    shutter.tilt_up()
+                    self.write.assert_called_with({"TU": 1})
+                    self.assertEqual(device.value_ids, ["U", "D"])
+
+    def test_distinct_shutters(self):
+        self.api.getRooms = Mock(return_value=["Room"])
+        other = V2.replace('Fully_Up="U"', 'Fully_Up="U2"')
+        self.api.getRoomDevicesRaw.return_value = LEGACY + "\n" + other
+        first, second = self.api.getAllDevices()
+        self.assertFalse(pyShutter(first).can_tilt_up)
+        self.assertTrue(pyShutter(second).can_tilt_up)

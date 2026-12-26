@@ -105,6 +105,14 @@ class ApiResource:
         """Optional downward tilt trigger, excluded from polling."""
         return self.__json.get("tilt_down")
 
+    def inherit_tilt_triggers(self, other):
+        """Keep the original shutter metadata when both formats exist."""
+        if (self.up, self.down) != (other.up, other.down):
+            return
+        if not self.tilt_up and not self.tilt_down:
+            self.__json["tilt_up"] = other.tilt_up
+            self.__json["tilt_down"] = other.tilt_down
+
     @property
     def group(self):
         """Group from where the object is loaded."""
